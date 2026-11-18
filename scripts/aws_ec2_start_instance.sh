@@ -33,3 +33,32 @@ function aws_ec2_start_instance() {
         --query 'Reservations[0].Instances[0].[InstanceId,Tags[?Key==`Name`].Value | [0],State.Name,PrivateIpAddress,PublicIpAddress]' \
         --output json | jq -r '["InstanceId", "Name", "State", "PrivateIp", "PublicIp"], ["----------", "----", "-----", "---------", "--------"], (map(. // "")) | @tsv' | column -t
 }
+
+# 実行中のEC2インスタンスをfzfで選び、SSMセッションを開始する
+# 引数(--region, --profile など)はdescribe-instancesとstart-sessionの両方に渡す
+function aws_ssm_start_session() {
+    local instances
+    instances=$(aws ec2 describe-instances "$@" \
+        --filters 'Name=instance-state-name,Values=running' \
+        --query 'Reservations[].Instances[].[InstanceId,Tags[?Key==`Name`].Value | [0],PrivateIpAddress]' \
+        --output json | jq -r '.[] | map(. // "-") | @tsv') || return
+
+    if [ -z "$instances" ]; then
+        echo "実行中のインスタンスがありません。"
+        return 1
+    fi
+
+    local selected
+    selected=$(printf '%s\n' "$instances" | column -t -s $'\t' | fzf \
+        --header="InstanceId / Name / PrivateIp" \
+        --prompt="SSMで接続するインスタンスを選択してください。 > " \
+        --height=50% --layout=reverse --border)
+
+    [ -z "$selected" ] && echo "インスタンスが選択されませんでした。" && return
+
+    local instance_id
+    instance_id=$(awk '{print $1}' <<< "$selected")
+
+    echo "$instance_id に接続します..."
+    aws ssm start-session "$@" --target "$instance_id"
+}
