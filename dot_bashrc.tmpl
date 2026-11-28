@@ -148,6 +148,9 @@ fi
 # 安全なコマンドの "tirith: no issues" は表示しない。
 # 警告・検出結果・エラーは引き続き表示される。
 export TIRITH_QUIET=1
+# 既定だとpreexecモード(警告のみ・PROMPT_COMMANDをラップ)になり、
+# 起動時の注意書きやzoxide doctorの警告が出るため、enterモードを明示する。
+export TIRITH_BASH_MODE=enter
 # ここより後の行はすべて DEBUG trap 経由で tirith check の対象になり、
 # 1行ごとにプロセスが起動して起動時間が伸びるため、必ず .bashrc の末尾に置くこと。
 eval "$(tirith init --shell bash)"
