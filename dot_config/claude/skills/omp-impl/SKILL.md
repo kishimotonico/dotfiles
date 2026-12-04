@@ -32,6 +32,7 @@ term=$(herdr agent get "$pane" | jq -r '.result.agent.terminal_id')
 
 - `--approval-mode yolo` は必須。委譲先の承認プロンプトに応答できる人がいないうえ、コミット・マージまで任せるので書き込み承認も自動化する。信頼できるリポジトリでのみ使う(omp v18時点のフラグ。`--auto-approve` でも同じ)
 - 以降の宛先は `$pane` でなく `$term` を使う。pane IDはペインの開閉で振り直されるが、terminal_idは同じターミナルを指し続ける。複数バッチの長時間運用ではこの差が効く
+- `herdr-msg` はterminal_idを受け付けるが、`herdr agent get` / `herdr pane read` などherdr本体のコマンドは受け付けない(herdr 0.9.5で確認)。本体のコマンドには、その都度 `herdr agent list | jq -r --arg t "$term" '.result.agents[] | select(.terminal_id == $t) | .pane_id'` で引いたpane IDを渡す
 - ompのモデルとコンテキスト長は `~/.omp/agent/config.yml` の `modelRoles.default` で分かる。読めない・判断できないときだけユーザーに確認する
 
 ## 依頼書ファイル方式
@@ -54,6 +55,11 @@ herdr-msg consult "$term" "<概要1行>。詳細は $details を読んで。完�
 
 送信後はポーリングせずターンを終える。質問と完了報告は `[reply from=…]` として届く。
 
+- `herdr-msg` が「could not confirm submit」で終わっても、届いていることが多い。送り直さず、`herdr pane read` で受信とworkingへの遷移を確かめる(送り直すと二重送信になる)
+- ompはテストの実行中も `agent_status` がidleと出る。`herdr agent wait` やidle判定はompの完了検知に使えない。完了はreplyを待つ
+- ompが待機のsleepなどフォアグラウンドのループを回している最中にreplyを送ると、omp本体ではなくそのPTYの入力に入る。ompが止まって見えたら `herdr pane read` で確かめ、`herdr pane send-keys <pane> ctrl+c` で抜けさせる
+- ompに「ファイルを待つ」形の待機をさせるときは、ファイルの有無でなく中身で判定させる。Claude側で `rm` がdenyされていると、ファイルを消して知らせることができず、書き換えでしか合図できない
+
 ## 進め方の約束(依頼書に書く運用ルール)
 
 計画の中身はompに任せるが、次の枠組みだけ約束として渡すと安定する(監査タスク15件を5バッチで完走した実績パターン):
@@ -74,11 +80,11 @@ herdr-msg consult "$term" "<概要1行>。詳細は $details を読んで。完�
 
 - ompの実行中、Claudeは working tree を変更しない(ファイル編集・git操作・フォーマッタ実行を含む。読み取りはOK)。ompはブランチ切替やマージも行うので、作業ツリーのHEADは途中で変わりうる
 - レビューは作業ツリーの状態でなくコミット基準で行う(例: `git diff main..feat/xxx-batchN`)
-- 報告の主張は鵜呑みにせず、check/testを自分で再実行して裏取りする。実行は `herdr agent get "$term"` でompがidleなのを確認してから
+- 報告の主張は鵜呑みにせず、check/testを自分で再実行して裏取りする。実行はompの完了報告が届いてから(idle表示はテスト実行中にも出るので当てにしない)
 - テスト差分は `git diff | rg '^-.*assert'` などでアサーション削除を機械的に検出する(実装エージェントは期待値を緩めがち)
 - ompからの設計・仕様の相談には方針レベルで助言し、決定はompに返す。プロダクト判断(公開インターフェース、互換性、スコープ等)はユーザーと相談してから答える
 - 差し戻しは同じ宛先へ `herdr-msg` で修正依頼を送る。自分で直さない
-- 返事が長時間来ないときは `herdr agent get "$term"` で `agent_status` を見る。`blocked` なら承認待ち、`idle` なのに報告が無ければ取りこぼしの可能性。`herdr pane read` で画面を確認してから対処し、再送はしない(pane-consult の禁止事項)
+- 返事が長時間来ないときは、`$term` から引いたpane IDで `herdr agent get <pane>` の `agent_status` を見る。`blocked` なら承認待ち。`idle` は作業中にも出るので、それだけでは取りこぼしと判断しない。`herdr pane read` で画面を確認してから対処し、再送はしない(pane-consult の禁止事項)
 - バッチごとの経過とレビュー所見をユーザーに報告する
 
 ## 後始末
@@ -86,5 +92,5 @@ herdr-msg consult "$term" "<概要1行>。詳細は $details を読んで。完�
 このスキルで新規に作ったペインだけ閉じる(既存の常駐ペインを流用した場合は閉じない)。全バッチ完了後、ユーザーが見終わったことを確認してから:
 
 ```bash
-herdr pane close "$(herdr agent get "$term" | jq -r '.result.agent.pane_id')"
+herdr pane close "$(herdr agent list | jq -r --arg t "$term" '.result.agents[] | select(.terminal_id == $t) | .pane_id')"
 ```
