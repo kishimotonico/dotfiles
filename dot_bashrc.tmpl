@@ -142,6 +142,12 @@ if [ -f "$CHEZMOI_SCRIPT_DIR/set_aws_saml_login.sh" ]; then
     source "$CHEZMOI_SCRIPT_DIR/set_aws_saml_login.sh"
     alias awssaml=set_aws_saml_login
 fi
+
+# C: の空きが少ないときだけ警告する (df のみで軽い)。
+# VHDX は自動で縮まないため、容量不足で WSL が壊れる前に気付けるようにする。
+if command -v wsl-storage >/dev/null 2>&1; then
+    wsl-storage check
+fi
 {{ end -}}
 
 # tirith

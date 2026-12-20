@@ -6,4 +6,5 @@ CLAUDE.md
 .config/git/config.local
 {{ if not .isWsl }}
 .local/share/applications/host-browser.desktop
+.local/bin/wsl-storage
 {{ end }}

@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# WSL の VHDX と Windows 側 (C:) のストレージを確認・保守する。
+#
+#   wsl-storage status    C: の空き、各 VHDX のサイズ、縮められる見込み量を表示
+#   wsl-storage check     C: の空きがしきい値未満なら 1 行だけ警告 (シェル起動時用、df のみで軽い)
+#   wsl-storage prune     各ツールの公式コマンドで、WSL 内のキャッシュを整理 (再取得できるものだけ)
+#   wsl-storage compact   VHDX をコンパクト化する手順を表示 (WSL を止める作業なので実行はしない)
+#
+# VHDX は中身を消しても自動では縮まない。C: に返すには Windows 側で diskpart を使う。
+set -euo pipefail
+
+WARN_GB=${WSL_STORAGE_WARN_GB:-30}
+PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+
+usage() {
+	sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+gib() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1073741824 }'; }
+
+c_avail() { df -B1 --output=avail /mnt/c | tail -1 | tr -d ' '; }
+
+# 出力: 名前<TAB>Windowsパス
+vhdx_list() {
+	"$PS" -NoProfile -NonInteractive -Command '
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss | ForEach-Object {
+  $p = Get-ItemProperty $_.PSPath
+  $base = $p.BasePath -replace "^\\\\\?\\", ""
+  "{0}`t{1}" -f $p.DistributionName, (Join-Path $base "ext4.vhdx")
+}
+$d = Join-Path $env:LOCALAPPDATA "Docker\wsl\disk\docker_data.vhdx"
+if (Test-Path $d) { "docker-data`t$d" }' | tr -d '\r'
+}
+
+cmd_check() {
+	local avail
+	avail=$(c_avail 2>/dev/null) || return 0
+	if [ "$avail" -lt $((WARN_GB * 1073741824)) ]; then
+		printf '\033[33m⚠ C: の空きが %s GiB です (しきい値 %s GiB)。wsl-storage status で確認してください\033[0m\n' \
+			"$(gib "$avail")" "$WARN_GB" >&2
+	fi
+}
+
+cmd_status() {
+	local avail used name win unix size
+	avail=$(c_avail)
+	used=$(df -B1 --output=used / | tail -1 | tr -d ' ')
+	printf 'C: 空き          %8s GiB  (警告しきい値 %s GiB)\n' "$(gib "$avail")" "$WARN_GB"
+	printf 'Linux 使用量 (/) %8s GiB\n\n' "$(gib "$used")"
+	printf '%-16s %10s  %s\n' "VHDX" "サイズ" "パス"
+	while IFS=$'\t' read -r name win; do
+		[ -n "$name" ] || continue
+		unix=$(wslpath -u "$win" 2>/dev/null) || continue
+		[ -f "$unix" ] || continue
+		size=$(stat -c %s "$unix")
+		printf '%-16s %6s GiB  %s\n' "$name" "$(gib "$size")" "$win"
+		if [ "$name" = "${WSL_DISTRO_NAME:-}" ] && [ "$size" -gt "$used" ]; then
+			printf '%-16s %6s GiB  (コンパクト化で回収できる見込み)\n' "" "$(gib $((size - used)))"
+		fi
+	done < <(vhdx_list)
+}
+
+cmd_prune() {
+	# どれも消えても再取得できるキャッシュだけを対象にした公式コマンド。
+	run() { printf '\n\033[36m$ %s\033[0m\n' "$*"; "$@" || true; }
+	command -v pnpm >/dev/null && run pnpm store prune
+	# mise の npm: バックエンドが upgrade のたびに旧版の tarball を溜める。verify では減らないので全消去する
+	command -v npm >/dev/null && run npm cache clean --force
+	command -v uv >/dev/null && run uv cache prune
+	command -v mise >/dev/null && run mise prune
+	# sudo が要るものは、パスワード入力なしで通る場合だけ実行する
+	if sudo -n true 2>/dev/null; then
+		run sudo journalctl --vacuum-size=100M
+		run sudo apt-get clean
+	else
+		echo
+		echo "sudo が必要なため省略: sudo journalctl --vacuum-size=100M && sudo apt-get clean"
+	fi
+	echo
+	echo "C: に返すには続けて sudo fstrim -v / と wsl-storage compact の手順を実行する"
+	echo "手動で見るもの: ~/.vscode-server/cli/servers, ~/.cache/ms-playwright の旧版"
+}
+
+cmd_compact() {
+	local distro=${WSL_DISTRO_NAME:-Ubuntu-24.04} vhdx
+	vhdx=$(vhdx_list | awk -F'\t' -v d="$distro" '$1 == d { print $2 }')
+	cat <<EOS
+VHDX のコンパクト化 (Windows Home のため Optimize-VHD ではなく diskpart を使う)
+
+1. WSL 内で ext4 の空き領域を VHDX に伝える (忘れると回収されない)
+     sudo fstrim -v /
+
+2. Docker Desktop を終了する (WSL Integration が $distro を自動起動するため)
+
+3. PowerShell で WSL を止め、すべて Stopped になったことを確認する
+     wsl --shutdown
+     wsl -l -v
+
+4. 管理者で diskpart を起動して実行する
+     select vdisk file="${vhdx:-<ext4.vhdx のパス>}"
+     attach vdisk readonly
+     compact vdisk
+     detach vdisk
+EOS
+}
+
+case "${1:-}" in
+status) cmd_status ;;
+check) cmd_check ;;
+prune) cmd_prune ;;
+compact) cmd_compact ;;
+-h | --help | help | "") usage ;;
+*)
+	usage >&2
+	exit 1
+	;;
+esac
