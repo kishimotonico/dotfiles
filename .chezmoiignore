@@ -6,5 +6,8 @@ CLAUDE.md
 .config/git/config.local
 {{ if not .isWsl }}
 .local/share/applications/host-browser.desktop
+.local/share/bash-completion/completions/ssh
+.local/share/bash-completion/completions/scp
+.local/share/bash-completion/completions/sftp
 .local/bin/wsl-storage
 {{ end }}

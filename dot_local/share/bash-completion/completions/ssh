@@ -1,0 +1,14 @@
+# ssh のタブ補完で Windows 側の PATH (/mnt/*) を探索しないようにする。
+# 標準の補完はホスト名の後で `compgen -c` を実行し、WSL では数十秒固まるため。
+# scp / sftp の補完も標準の ssh 補完を読み込んで登録を上書きするため、同じファイルへの symlink にしている。
+. /usr/share/bash-completion/completions/ssh
+
+_ssh_without_winpath() {
+    local dir newpath= IFS=:
+    for dir in $PATH; do
+        [[ $dir == /mnt/* ]] || newpath+=${newpath:+:}$dir
+    done
+    unset -v IFS
+    local IFS=$' \t\n' PATH=$newpath
+    _ssh "$@"
+} && complete -F _ssh_without_winpath ssh
