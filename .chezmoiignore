@@ -4,7 +4,9 @@ README.md
 AGENTS.md
 CLAUDE.md
 .config/git/config.local
-{{ if not .isWsl }}
+{{ if .isWsl }}
+.local/bin/xdg-open
+{{ else }}
 .local/share/applications/host-browser.desktop
 .local/share/bash-completion/completions/ssh
 .local/share/bash-completion/completions/scp

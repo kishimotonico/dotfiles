@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# ブラウザの無いリモート環境 (SSH先のEC2やVMなど) 向けの xdg-open。
+# URLを表示し、clip (OSC52) で接続元のクリップボードへコピーする。
+# デスクトップがある環境では本物の xdg-open に処理を渡す。
+# WSLには配布しない (host-browser.desktop で Windows のブラウザを開くため)。
+set -uo pipefail
+
+if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+	while IFS= read -r real; do
+		[ "$real" -ef "$0" ] && continue
+		# 本物が BROWSER 経由でこのスクリプトを呼び戻さないようにする
+		[ "${BROWSER:-}" = xdg-open ] && unset BROWSER
+		exec "$real" "$@"
+	done < <(type -aP xdg-open)
+fi
+
+if [ "$#" -ne 1 ]; then
+	echo 'Usage: xdg-open URL' >&2
+	exit 1
+fi
+
+case "$1" in
+http://* | https://*) ;;
+*)
+	printf 'xdg-open: http/https のURL以外は開けません: %s\n' "$1" >&2
+	exit 4
+	;;
+esac
+
+printf '手元のブラウザで開いてください:\n  %s\n' "$1" >&2
+if ! printf '%s' "$1" | clip; then
+	echo 'xdg-open: URLをクリップボードへコピーできませんでした' >&2
+	exit 4
+fi
+echo '(URLをクリップボードへ送信しました)' >&2
