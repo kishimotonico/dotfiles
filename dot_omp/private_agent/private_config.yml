@@ -1,20 +1,23 @@
-providers: 
-  webSearchOrder: 
-    []
-modelRoles: 
-  default: cursor/cursor-grok-4.6:high
-  smol: openai-codex/gpt-5.6-luna:high
+modelRoles:
+  default: cursor/grok-4.7-500k:high
+  smol: openai-codex/gpt-5.6-luna:xhigh
   commit: openai-codex/gpt-5.6-luna
   tiny: openai-codex/gpt-5.6-luna
-  task: cursor/composer-2.5
-  advisor: openai-codex/gpt-5.6-sol:medium
-  slow: openai-codex/gpt-5.6-sol:medium
+  task: cursor/deepseek-v41-flash-1017:high
+  advisor: cursor/gpt-6.3-astra:auto
+  slow: cursor/claude-opus-5-5-1m:medium
 symbolPreset: nerd
-composer: 
+composer:
   shape: box
-theme: 
+theme:
   dark: titanium
   light: light
-setupVersion: 2
-memory: 
+setupVersion: 3
+memory:
   backend: "off"
+update:
+  auto: false
+dev:
+  autoqaConsent: granted
+codexResets:
+  autoRedeemWeekly: "yes"
