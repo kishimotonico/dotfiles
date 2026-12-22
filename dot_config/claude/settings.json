@@ -35,8 +35,7 @@
       "mcp__chrome-devtools__new_page",
       "mcp__chrome-devtools__take_screenshot",
       "mcp__chrome-devtools__take_snapshot",
-      "Skill(codex:rescue)",
-      "Skill(codex:explain)"
+      "Skill(codex:rescue)"
     ],
     "deny": [
       "Bash(rm:*)"
@@ -46,6 +45,7 @@
       "Read(./.env.*)"
     ]
   },
+  "model": "opus",
   "hooks": {
     "SessionStart": [
       {
@@ -66,7 +66,10 @@
   },
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true,
-    "codex@openai-codex": true
+    "codex@openai-codex": true,
+    "skill-creator@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true,
+    "claude-security@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "openai-codex": {
@@ -75,10 +78,10 @@
         "repo": "openai/codex-plugin-cc"
       }
     },
-    "ui-ux-pro-max-skill": {
+    "claude-plugins-official": {
       "source": {
         "source": "github",
-        "repo": "nextlevelbuilder/ui-ux-pro-max-skill"
+        "repo": "anthropics/claude-plugins-official"
       }
     }
   },
@@ -93,9 +96,13 @@
     ]
   },
   "effortLevel": "medium",
+  "idleCompaction": false,
   "tui": "fullscreen",
+  "skipWorkflowUsageWarning": true,
   "skipDangerousModePermissionPrompt": true,
   "remoteControlAtStartup": false,
   "agentPushNotifEnabled": true,
-  "voiceEnabled": true
+  "voiceEnabled": true,
+  "feedbackDrafts": "off",
+  "cleanupPeriodDays": 365
 }
