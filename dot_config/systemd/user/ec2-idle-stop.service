@@ -1,0 +1,6 @@
+[Unit]
+Description=Stop this EC2 instance when idle
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/ec2-idle-stop

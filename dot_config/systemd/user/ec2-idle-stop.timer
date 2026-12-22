@@ -1,0 +1,11 @@
+[Unit]
+Description=Check idleness every 10 minutes from 00:00 to 06:00
+
+# 朝の起動直後に停止しないよう、Persistent は指定しない
+[Timer]
+OnCalendar=*-*-* 00..05:00/10:00
+OnCalendar=*-*-* 06:00:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

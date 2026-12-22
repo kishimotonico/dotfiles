@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# keep-awake: ec2-idle-stop による自動停止を、指定した時刻まで延期する
+#
+# 使い方:
+#   keep-awake 2h      # 今から2時間 (30m, 1h30m なども可)
+#   keep-awake 3:00    # 次の3:00まで
+#   keep-awake off     # 解除
+#   keep-awake         # 現在の状態を表示
+#
+# 共有ディレクトリがあれば、どのユーザーから実行しても同じ延長時刻を読み書きする。
+# 作成方法 (sudo グループのユーザーで共有する場合):
+#   sudo install -d -o root -g sudo -m 2775 /var/lib/keep-awake
+
+set -euo pipefail
+
+shared_dir="${KEEP_AWAKE_SHARED_DIR:-/var/lib/keep-awake}" # ec2-idle-stop と揃える
+if [[ -d "$shared_dir" ]]; then
+  state_file="$shared_dir/until"
+else
+  state_file="${XDG_STATE_HOME:-$HOME/.local/state}/keep-awake/until"
+fi
+
+die() { printf 'keep-awake: %s\n' "$*" >&2; exit 1; }
+show() {
+  printf 'keep-awake: %s まで延長中 (%s が設定)\n' \
+    "$(date -d "@$1" '+%Y-%m-%d %H:%M')" "$(stat -c %U "$state_file")"
+}
+
+# 他ユーザーが作ったファイルも置き換えられるよう、上書きではなく mv で差し替える
+save() {
+  local tmp
+  mkdir -p "$(dirname "$state_file")"
+  tmp=$(mktemp "$state_file.XXXXXX") || die "書き込めません: $state_file"
+  echo "$1" >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$state_file"
+}
+
+(( $# <= 1 )) || die "引数は1つだけ指定してください (e.g: keep-awake 2h)"
+
+now=$(date +%s)
+spec="${1:-status}"
+
+if [[ "$spec" == status ]]; then
+  until_epoch=0
+  [[ -r "$state_file" ]] && until_epoch=$(<"$state_file")
+  if [[ "$until_epoch" =~ ^[0-9]+$ ]] && (( until_epoch > now )); then
+    show "$until_epoch"
+  else
+    echo "keep-awake: 延長なし"
+  fi
+  exit 0
+elif [[ "$spec" == off ]]; then
+  save 0
+  echo "keep-awake: 解除しました"
+  exit 0
+elif [[ "$spec" =~ ^(([0-9]+)h)?(([0-9]+)m)?$ ]]; then
+  hours="${BASH_REMATCH[2]:-0}"
+  minutes="${BASH_REMATCH[4]:-0}"
+  target=$(( now + 10#$hours * 3600 + 10#$minutes * 60 ))
+elif [[ "$spec" =~ ^[0-9]{1,2}:[0-9]{2}$ ]]; then
+  target=$(date -d "$spec" +%s 2>/dev/null) || die "時刻を解釈できません: $spec"
+  (( target > now )) || target=$(date -d "tomorrow $spec" +%s)
+else
+  die "解釈できません: $spec (e.g: 2h, 1h30m, 3:00, off)"
+fi
+
+(( target > now )) || die "0より長い時間を指定してください"
+
+save "$target"
+show "$target"

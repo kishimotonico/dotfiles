@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# ec2-idle-stop: EC2 インスタンスがアイドルなら OS から停止する
+#
+# ec2-idle-stop.timer から深夜帯に定期実行される。既定は判定結果をログに出すだけで、
+# フラグファイルを置いたマシンでのみ実際に停止する。
+#
+# 次のどれかに当てはまればアクティブとみなして停止しない:
+#   - keep-awake による延長中
+#   - 起動してから30分以内
+#   - 30分以内にキー入力のあった SSH セッションがある (接続しているだけなら対象外)
+#   - Herdr のエージェントが working
+#   - 5分平均のロードアベレージがしきい値以上
+#
+# 使い方:
+#   ec2-idle-stop                                # 判定 (フラグファイルがあれば停止)
+#   ec2-idle-stop --dry-run                      # 判定のみ
+#   touch ~/.config/ec2-idle-stop/enabled        # 本番モードを有効化
+#   journalctl --user -u ec2-idle-stop.service   # ログを見る
+#
+# 注意: InstanceInitiatedShutdownBehavior が terminate だと、停止ではなく削除される。
+
+set -euo pipefail
+
+load_threshold="${EC2_IDLE_STOP_LOAD:-0.7}"
+boot_grace_secs="${EC2_IDLE_STOP_BOOT_GRACE:-1800}"
+ssh_idle_secs="${EC2_IDLE_STOP_SSH_IDLE:-1800}"
+enabled_file="${XDG_CONFIG_HOME:-$HOME/.config}/ec2-idle-stop/enabled"
+herdr_users_file="${XDG_CONFIG_HOME:-$HOME/.config}/ec2-idle-stop/herdr-users" # 自分以外に見るユーザー (1行1名)
+
+# 共有ディレクトリがあれば、他ユーザーの keep-awake も効く (keep-awake と揃える)
+keep_awake_file="${KEEP_AWAKE_SHARED_DIR:-/var/lib/keep-awake}/until"
+[[ -d "${keep_awake_file%/*}" ]] || keep_awake_file="${XDG_STATE_HOME:-$HOME/.local/state}/keep-awake/until"
+
+# systemd から起動されると mise の PATH が通っていない
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
+
+log() { printf 'ec2-idle-stop: %s\n' "$*"; }
+die() { printf 'ec2-idle-stop: %s\n' "$*" >&2; exit 1; }
+
+dry_run=0
+case "${1:-}" in
+  "") ;;
+  --dry-run) dry_run=1 ;;
+  *) die "不明な引数です: $1" ;;
+esac
+
+reasons=()
+
+if [[ -r "$keep_awake_file" ]]; then
+  until_epoch=$(<"$keep_awake_file")
+  if [[ "$until_epoch" =~ ^[0-9]+$ ]] && (( until_epoch > $(date +%s) )); then
+    reasons+=("keep-awake ($(date -d "@$until_epoch" '+%m/%d %H:%M') まで, $(stat -c %U "$keep_awake_file") が設定)")
+  fi
+fi
+
+read -r uptime_secs _ </proc/uptime
+if (( ${uptime_secs%.*} < boot_grace_secs )); then
+  reasons+=("起動直後 (${uptime_secs%.*}秒)")
+fi
+
+# 端末の atime は入力が読まれると更新されるので、最終入力時刻として使える
+for tty in $(pgrep -a -f '^sshd(-session)?: .*@pts/' | grep -oE 'pts/[0-9]+' | sort -u || true); do
+  last_input=$(stat -c %X "/dev/$tty" 2>/dev/null) || continue
+  idle=$(( $(date +%s) - last_input ))
+  if (( idle < ssh_idle_secs )); then
+    reasons+=("SSHセッションを操作中 ($tty, 最終入力 ${idle}秒前)")
+  fi
+done
+
+# 他ユーザーの Herdr は sudo で見る。sudoers で次の形のコマンドを NOPASSWD にしておくこと:
+#   <home>/.local/share/mise/installs/herdr/latest/herdr agent list
+herdr_agent_list() {
+  local user="$1" home
+  if [[ "$user" == "$(id -un)" ]]; then
+    timeout 15 herdr agent list
+  else
+    home=$(getent passwd "$user" | cut -d: -f6)
+    timeout 15 sudo -n -u "$user" "$home/.local/share/mise/installs/herdr/latest/herdr" agent list
+  fi
+}
+
+herdr_users=("$(id -un)")
+if [[ -r "$herdr_users_file" ]]; then
+  mapfile -t -O 1 herdr_users < <(grep -E '^[a-z_][a-z0-9_-]*$' "$herdr_users_file")
+fi
+
+# サーバーが動いているのに状態を取れないときは、作業中かもしれないので止めない
+for user in "${herdr_users[@]}"; do
+  pgrep -u "$user" -f 'herdr server' >/dev/null || continue
+  if working=$(herdr_agent_list "$user" | jq -er '[.result.agents[] | select(.agent_status == "working")] | length'); then
+    if (( working > 0 )); then
+      reasons+=("Herdrで作業中のエージェント ${working}件 ($user)")
+    fi
+  else
+    reasons+=("Herdrの状態を取得できない ($user)")
+  fi
+done
+
+read -r _ load5 _ </proc/loadavg
+if awk -v l="$load5" -v t="$load_threshold" 'BEGIN { exit !(l >= t) }'; then
+  reasons+=("ロードアベレージ ${load5} >= ${load_threshold}")
+fi
+
+if (( ${#reasons[@]} > 0 )); then
+  printf -v joined '%s, ' "${reasons[@]}"
+  log "アクティブ: ${joined%, } [load5=$load5]"
+  exit 0
+fi
+
+if (( dry_run )) || [[ ! -e "$enabled_file" ]]; then
+  log "アイドル: 本番モードなら停止していた [load5=$load5]"
+  exit 0
+fi
+
+[[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" == "Amazon EC2" ]] || die "EC2ではないため停止しません"
+
+log "アイドル: 停止する [load5=$load5]"
+sudo -n systemctl poweroff

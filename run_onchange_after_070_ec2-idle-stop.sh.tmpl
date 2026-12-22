@@ -1,0 +1,33 @@
+#!/bin/bash
+#
+# EC2 のアイドル停止タイマーを有効化する。
+# 下記ハッシュにより、unit が変わると再実行される。
+# service: {{ include "dot_config/systemd/user/ec2-idle-stop.service" | sha256sum }}
+# timer:   {{ include "dot_config/systemd/user/ec2-idle-stop.timer" | sha256sum }}
+
+set -eu
+
+if [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" != "Amazon EC2" ]; then
+    echo "ec2-idle-stop: not an EC2 instance; skipping enable" >&2
+    exit 0
+fi
+
+# 複数ユーザーで二重に動かさないよう、設定ディレクトリを作ったユーザーでだけ有効化する。
+if [ ! -d "${XDG_CONFIG_HOME:-$HOME/.config}/ec2-idle-stop" ]; then
+    echo "ec2-idle-stop: ~/.config/ec2-idle-stop not found; skipping enable" >&2
+    exit 0
+fi
+
+# systemd user インスタンスが使えない環境 (Docker/CI 等) ではスキップ。
+if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+    echo "ec2-idle-stop: systemd user instance unavailable; skipping enable" >&2
+    exit 0
+fi
+
+# ログアウト中も user timer を動かす
+sudo -n loginctl enable-linger "$(id -un)"
+
+systemctl --user daemon-reload
+systemctl --user enable ec2-idle-stop.timer
+systemctl --user restart ec2-idle-stop.timer
+echo "ec2-idle-stop: timer enabled"
