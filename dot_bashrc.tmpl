@@ -150,13 +150,7 @@ if command -v wsl-storage >/dev/null 2>&1; then
 fi
 {{ end -}}
 
-# tirith
-# 安全なコマンドの "tirith: no issues" は表示しない。
-# 警告・検出結果・エラーは引き続き表示される。
+# tirith (以降の行が毎回チェックされて起動が遅くなるため、必ず末尾に置く)
 export TIRITH_QUIET=1
-# 既定だとpreexecモード(警告のみ・PROMPT_COMMANDをラップ)になり、
-# 起動時の注意書きやzoxide doctorの警告が出るため、enterモードを明示する。
-export TIRITH_BASH_MODE=enter
-# ここより後の行はすべて DEBUG trap 経由で tirith check の対象になり、
-# 1行ごとにプロセスが起動して起動時間が伸びるため、必ず .bashrc の末尾に置くこと。
-eval "$(tirith init --shell bash)"
+export TIRITH_BASH_MODE=preexec  # enterだと入力行が消え、$? も壊れる
+eval "$(tirith init --shell bash); _TIRITH_PREEXEC_WARNED=1"  # 起動時の注意書きを抑制
