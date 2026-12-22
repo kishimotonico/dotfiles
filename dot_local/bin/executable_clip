@@ -25,18 +25,40 @@ use_osc52() {
 	return 1
 }
 
+# OSC52 の書き込み先になる端末を出力する。見つからなければ失敗を返す。
+find_tty() {
+	local pid=$$ ppid tty
+
+	if { : >/dev/tty; } 2>/dev/null; then
+		echo /dev/tty
+		return 0
+	fi
+
+	# コーディングエージェント等は制御端末なしでコマンドを実行するため、
+	# 親プロセスを遡って、エージェント本体が動いている端末を探す
+	while [ "${pid:-0}" -gt 1 ]; do
+		read -r ppid tty < <(ps -o ppid=,tty= -p "$pid" 2>/dev/null) || return 1
+		if [ "$tty" != "?" ] && [ -c "/dev/$tty" ] && [ -w "/dev/$tty" ]; then
+			echo "/dev/$tty"
+			return 0
+		fi
+		pid=$ppid
+	done
+	return 1
+}
+
 copy_stdin() {
+	local out payload
+
 	if use_osc52; then
 		if [ -n "${TMUX:-}" ]; then
 			# tmux に任せると set-clipboard on の設定で OSC52 を上位端末へ中継してくれる
 			exec tmux load-buffer -w -
 		fi
 
-		if : >/dev/tty 2>/dev/null; then
-			out=/dev/tty
-		else
-			# tty が掴めない場合は端末に届くことを期待して stderr へ流す
-			out=/dev/stderr
+		if ! out=$(find_tty); then
+			printf 'clip: 端末が見つからないため OSC52 で送信できません\n' >&2
+			return 1
 		fi
 
 		# OSC52 は端末側に長さ制限（数十KB程度）があるため、大きすぎる入力は警告する
@@ -46,7 +68,7 @@ copy_stdin() {
 			return 1
 		fi
 		printf '\033]52;c;%s\a' "$payload" >"$out"
-		return 0
+		return
 	fi
 
 	iconv -t UTF-16LE | clip.exe
