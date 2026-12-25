@@ -27,6 +27,8 @@ go = "latest"
 "npm:agmsg" = "latest"
 "npm:backlog.md" = "latest"
 "npm:ctx7" = "latest"
+# プレリリース版しかなく latest では解決できないため固定
+"npm:@deepseek-ai/dsh" = "0.2.2-rc.5"
 pnpm = "latest"
 gh = "latest"
 hadolint = "latest"
@@ -48,6 +50,10 @@ herdr = "latest"
 hunk = "latest"
 tirith = "latest"
 "github:can1357/oh-my-pi" = "latest"
+amazon-ecr-credential-helper = "latest"
+# npm版はglibc 2.39以上のgnuバイナリを落とすため、Ubuntu 22.04でも動くmusl版を使う
+"github:googleworkspace/cli" = { version = "latest", asset_pattern = "google-workspace-cli-x86_64-unknown-linux-musl.tar.gz" }
+gcloud = "latest"
 
 [tools."npm:@openai/codex"]
 version = "latest"
