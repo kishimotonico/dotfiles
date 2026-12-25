@@ -1,0 +1,8 @@
+# https://github.com/cloudflare/security-audit-skill
+# 監査中に中身が変わらないようコミットを固定している。更新はハッシュを書き換えて chezmoi apply
+[".agents/skills/security-audit"]
+    type = "archive"
+    url = "https://github.com/cloudflare/security-audit-skill/archive/ff8913ca900023b4b50b7d0db54fb9c321d7d29f.tar.gz"
+    exact = true
+    stripComponents = 3
+    include = ["*/skills/security-audit/**"]
