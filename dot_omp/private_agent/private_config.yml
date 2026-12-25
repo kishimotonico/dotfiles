@@ -15,8 +15,12 @@ theme:
 setupVersion: 3
 memory:
   backend: "off"
+hideThinkingBlock: true
+task:
+  eager: preferred
 update:
   auto: false
+defaultThinkingLevel: auto
 dev:
   autoqaConsent: granted
 codexResets:
